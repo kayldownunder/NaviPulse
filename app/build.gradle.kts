@@ -20,7 +20,8 @@ val releaseStoreFile = localProperties.getProperty("signing.storeFile")
 val releaseStorePassword = localProperties.getProperty("signing.storePassword")
 val releaseKeyAlias = localProperties.getProperty("signing.keyAlias")
 val releaseKeyPassword = localProperties.getProperty("signing.keyPassword") ?: releaseStorePassword
-val hasReleaseSigning = listOf(releaseStoreFile, releaseStorePassword, releaseKeyAlias, releaseKeyPassword).all { !it.isNullOrBlank() }
+val hasReleaseSigning = listOf(releaseStoreFile, releaseStorePassword, releaseKeyAlias, releaseKeyPassword).all { !it.isNullOrBlank() } &&
+    releaseStoreFile?.let { file(it).isFile } == true
 
 android {
     namespace = "com.k.hosken.navipulse"
