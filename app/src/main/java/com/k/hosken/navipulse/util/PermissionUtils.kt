@@ -30,6 +30,20 @@ object PermissionUtils {
         ) == PackageManager.PERMISSION_GRANTED
     }
 
+    /**
+     * Location "Allow all the time". Android 14+ only lets a location foreground service
+     * start while the app is closed (the car's Bluetooth connecting) when this is granted;
+     * with "While using the app" alone startForeground() throws a SecurityException, which
+     * crashed NaviPulse 49 times from 17 Nov to 2 Dec 2026.
+     */
+    fun hasBackgroundLocationPermission(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return hasLocationPermission(context)
+        return ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.ACCESS_BACKGROUND_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+
     fun hasAllTrackingPermissions(context: Context): Boolean {
         return trackingPermissions.all {
             ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED

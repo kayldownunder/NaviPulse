@@ -1,5 +1,6 @@
 package com.k.hosken.navipulse
 
+import android.content.Intent
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -24,6 +25,9 @@ import com.k.hosken.navipulse.ui.theme.NaviPulseTheme
 import com.k.hosken.navipulse.ui.theme.toColor
 import com.k.hosken.navipulse.ui.theme.toFontFamily
 import com.k.hosken.navipulse.ui.theme.toScale
+import com.k.hosken.navipulse.service.TrackingService
+import com.k.hosken.navipulse.util.PermissionUtils
+import com.k.hosken.navipulse.util.TripPromptNotifier
 
 private sealed class Screen {
     data object Dashboard : Screen()
@@ -38,6 +42,7 @@ private sealed class Screen {
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) startTripIfAsked(intent)
         setContent {
             val settingsViewModel: SettingsViewModel = viewModel()
             val appFont by settingsViewModel.appFont.collectAsState()
@@ -105,5 +110,22 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        startTripIfAsked(intent)
+    }
+
+    /**
+     * The "Car connected - tap to start your trip" notification opens the app with this
+     * extra. NaviPulse is on screen now, so Android allows the location service to start.
+     */
+    private fun startTripIfAsked(intent: Intent?) {
+        if (intent?.getBooleanExtra(TripPromptNotifier.EXTRA_START_TRIP, false) != true) return
+        intent.removeExtra(TripPromptNotifier.EXTRA_START_TRIP)
+        TripPromptNotifier.cancel(this)
+        if (TrackingService.isTracking.value || !PermissionUtils.hasLocationPermission(this)) return
+        startService(Intent(this, TrackingService::class.java).apply { action = "ACTION_START" })
     }
 }

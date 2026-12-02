@@ -6,11 +6,13 @@ import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.location.Location
 import android.os.Build
 import android.os.IBinder
 import android.os.Looper
 import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
 import com.google.android.gms.location.FusedLocationProviderClient
 import com.google.android.gms.location.LocationCallback
 import com.google.android.gms.location.LocationRequest
@@ -23,6 +25,7 @@ import com.k.hosken.navipulse.data.TripLog
 import com.k.hosken.navipulse.data.encodeRoute
 import com.k.hosken.navipulse.util.GeocoderUtils
 import com.k.hosken.navipulse.util.PermissionUtils
+import com.k.hosken.navipulse.util.TripPromptNotifier
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -179,6 +182,30 @@ class TrackingService : Service() {
             return
         }
 
+        // Android can still refuse (app closed and location only "While using the app", or
+        // a background start not allowed). Uncaught, that refusal was every NaviPulse crash
+        // from 17 Nov to 2 Dec 2026; now the trip just doesn't start and the user gets a
+        // "tap to start" notification.
+        try {
+            ServiceCompat.startForeground(
+                this,
+                NOTIFICATION_ID,
+                createNotification(),
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+                } else {
+                    0
+                }
+            )
+        } catch (e: SecurityException) {
+            abandonStart()
+            return
+        } catch (e: IllegalStateException) {
+            abandonStart()
+            return
+        }
+        TripPromptNotifier.cancel(this)
+
         _isTracking.value = true
         _totalDistanceKm.value = 0.0
         _elapsedTimeMs.value = 0L
@@ -192,8 +219,6 @@ class TrackingService : Service() {
         movingSpeedTimeWeightedSum = 0.0
         lastSpeedSampleTimeMs = 0L
         startTime = System.currentTimeMillis()
-
-        startForeground(NOTIFICATION_ID, createNotification())
 
         val locationRequest = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 3000)
             .setMinUpdateIntervalMillis(1500)
@@ -215,6 +240,12 @@ class TrackingService : Service() {
                 delay(1000)
             }
         }
+    }
+
+    /** Android refused the foreground start: stop quietly and offer "tap to start" instead. */
+    private fun abandonStart() {
+        TripPromptNotifier.show(this)
+        stopSelf()
     }
 
     private fun stopTrackingAndSave() {

@@ -11,24 +11,38 @@ import android.os.Build
 import androidx.core.content.ContextCompat
 import com.k.hosken.navipulse.service.TrackingService
 import com.k.hosken.navipulse.util.PermissionUtils
+import com.k.hosken.navipulse.util.TripPromptNotifier
 
 class BluetoothReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
             BluetoothDevice.ACTION_ACL_CONNECTED -> {
-                // Auto-start service when the connected device looks like a car head unit,
-                // and only if location permission was already granted - starting a foreground
-                // location service without it throws a SecurityException with no Activity
-                // here to recover.
-                if (PermissionUtils.hasLocationPermission(context) && isCarAudioDevice(context, intent)) {
-                    val startIntent = Intent(context, TrackingService::class.java).apply {
-                        action = "ACTION_START"
-                    }
+                // Auto-start when the connected device looks like a car head unit. The app is
+                // closed here, so Android only allows the location service to start if location
+                // is "Allow all the time". With "While using the app" it threw a
+                // SecurityException and crashed every time the car connected (49 crashes,
+                // 17 Nov to 2 Dec 2026): ask with a "tap to start" notification instead.
+                if (!PermissionUtils.hasLocationPermission(context) || !isCarAudioDevice(context, intent)) {
+                    return
+                }
+                if (!PermissionUtils.hasBackgroundLocationPermission(context)) {
+                    TripPromptNotifier.show(context)
+                    return
+                }
+                val startIntent = Intent(context, TrackingService::class.java).apply {
+                    action = "ACTION_START"
+                }
+                try {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                         context.startForegroundService(startIntent)
                     } else {
                         context.startService(startIntent)
                     }
+                } catch (e: IllegalStateException) {
+                    // ForegroundServiceStartNotAllowedException (Android 12+) is one of these.
+                    TripPromptNotifier.show(context)
+                } catch (e: SecurityException) {
+                    TripPromptNotifier.show(context)
                 }
             }
             BluetoothDevice.ACTION_ACL_DISCONNECTED -> {
