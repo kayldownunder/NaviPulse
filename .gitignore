@@ -11,3 +11,4 @@ build/
 local.properties
 .kotlin/
 .claude/
+.phone-data-2dec/
