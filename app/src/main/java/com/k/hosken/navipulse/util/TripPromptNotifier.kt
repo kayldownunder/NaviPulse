@@ -14,9 +14,9 @@ import androidx.core.content.ContextCompat
 import com.k.hosken.navipulse.MainActivity
 
 /**
- * When the car connects but Android won't let the trip start by itself (location is only
- * "While using the app"), show a notification instead of crashing. Tapping it opens
- * NaviPulse and starts the trip from the foreground, which Android always allows.
+ * When Android won't let the trip carry on by itself after closing NaviPulse (location is only
+ * "While using the app"), show a notification instead of crashing. Tapping it opens NaviPulse,
+ * which carries the saved trip on from the foreground, which Android always allows.
  */
 object TripPromptNotifier {
     const val EXTRA_START_TRIP = "com.k.hosken.navipulse.START_TRIP"
@@ -35,7 +35,7 @@ object TripPromptNotifier {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "Car connected",
+                "Trip paused",
                 NotificationManager.IMPORTANCE_DEFAULT
             )
             context.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
@@ -54,8 +54,8 @@ object TripPromptNotifier {
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_menu_compass)
-            .setContentTitle("Car connected")
-            .setContentText("Tap to start your trip")
+            .setContentTitle("NaviPulse trip paused")
+            .setContentText("Android closed NaviPulse. Tap to keep logging your trip.")
             .setContentIntent(pendingIntent)
             .setAutoCancel(true)
             .build()

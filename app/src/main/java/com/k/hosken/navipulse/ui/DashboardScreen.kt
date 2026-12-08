@@ -46,6 +46,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -159,6 +160,25 @@ fun DashboardScreen(
     }
 
     var showFuelUpDialog by rememberSaveable { mutableStateOf(false) }
+    // Stop asks first (8 Dec 2026): the button sits where the swipe to minimise starts, and
+    // boat trips were ending by themselves seconds after Start.
+    var showStopConfirm by rememberSaveable { mutableStateOf(false) }
+    if (showStopConfirm && isTracking) {
+        AlertDialog(
+            onDismissRequest = { showStopConfirm = false },
+            title = { Text("Stop this trip?") },
+            text = { Text("The trip will end and be saved to your log.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showStopConfirm = false
+                    viewModel.stopTracking()
+                }) { Text("Stop and save", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showStopConfirm = false }) { Text("Keep logging") }
+            }
+        )
+    }
 
     // Collapses the header image + stats summary as the trip/fuel log below is scrolled up,
     // and expands them back once the log is scrolled back to its own top. The header and the
@@ -209,7 +229,7 @@ fun DashboardScreen(
                 Button(
                     onClick = {
                         if (isTracking) {
-                            viewModel.stopTracking()
+                            showStopConfirm = true
                         } else if (PermissionUtils.hasAllTrackingPermissions(context)) {
                             viewModel.startTracking()
                         } else {

@@ -3,6 +3,7 @@ package com.k.hosken.navipulse.service
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -20,6 +21,7 @@ import com.google.android.gms.location.LocationResult
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import com.google.android.gms.maps.model.LatLng
+import com.k.hosken.navipulse.MainActivity
 import com.k.hosken.navipulse.data.AppDatabase
 import com.k.hosken.navipulse.data.TripLog
 import com.k.hosken.navipulse.data.encodeRoute
@@ -34,6 +36,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class TrackingService : Service() {
 
@@ -149,6 +152,11 @@ class TrackingService : Service() {
             "ACTION_STOP" -> {
                 stopTrackingAndSave()
             }
+            else -> {
+                // No action: Android restarting the service after it closed NaviPulse
+                // mid-trip (START_STICKY). Carry on with the saved trip, if there is one.
+                if (ActiveTripStore.hasTrip(this)) startTracking() else if (!_isTracking.value) stopSelf()
+            }
         }
         return START_STICKY
     }
@@ -174,6 +182,10 @@ class TrackingService : Service() {
         _currentTripAvgSpeedKmh.value = if (movingTimeMs > 0) movingSpeedTimeWeightedSum / movingTimeMs else 0.0
     }
 
+    /**
+     * Starts a new trip, or carries on with the one saved in [ActiveTripStore] when Android
+     * closed NaviPulse mid-trip. A trip only ends when Stop is pressed and confirmed.
+     */
     private fun startTracking() {
         if (_isTracking.value) return
 
@@ -206,19 +218,22 @@ class TrackingService : Service() {
         }
         TripPromptNotifier.cancel(this)
 
+        val saved = ActiveTripStore.load(this)
         _isTracking.value = true
-        _totalDistanceKm.value = 0.0
-        _elapsedTimeMs.value = 0L
+        _totalDistanceKm.value = saved?.distanceKm ?: 0.0
         _currentSpeedKmh.value = 0.0
-        _currentTripMaxSpeedKmh.value = 0.0
-        _currentTripAvgSpeedKmh.value = 0.0
-        _engineRunTimeMs.value = 0L
-        _recordedPoints.value = emptyList()
-        maxSpeedKmh = 0.0
-        movingTimeMs = 0L
-        movingSpeedTimeWeightedSum = 0.0
+        _recordedPoints.value = saved?.points ?: emptyList()
+        maxSpeedKmh = saved?.maxSpeedKmh ?: 0.0
+        movingTimeMs = saved?.movingTimeMs ?: 0L
+        movingSpeedTimeWeightedSum = saved?.movingSpeedTimeWeightedSum ?: 0.0
+        // 0 = the first reading after a gap isn't counted as time underway.
         lastSpeedSampleTimeMs = 0L
-        startTime = System.currentTimeMillis()
+        startTime = saved?.startTime ?: System.currentTimeMillis()
+        _elapsedTimeMs.value = System.currentTimeMillis() - startTime
+        _currentTripMaxSpeedKmh.value = maxSpeedKmh
+        _engineRunTimeMs.value = movingTimeMs
+        _currentTripAvgSpeedKmh.value = if (movingTimeMs > 0) movingSpeedTimeWeightedSum / movingTimeMs else 0.0
+        saveActiveTrip()
 
         val locationRequest = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 3000)
             .setMinUpdateIntervalMillis(1500)
@@ -235,14 +250,44 @@ class TrackingService : Service() {
         }
 
         timerJob = CoroutineScope(Dispatchers.Main).launch {
+            var seconds = 0
             while (_isTracking.value) {
                 _elapsedTimeMs.value = System.currentTimeMillis() - startTime
+                if (++seconds % 5 == 0) saveActiveTrip()
                 delay(1000)
             }
         }
     }
 
-    /** Android refused the foreground start: stop quietly and offer "tap to start" instead. */
+    private fun saveActiveTrip() {
+        ActiveTripStore.save(
+            this,
+            ActiveTrip(
+                startTime = startTime,
+                distanceKm = _totalDistanceKm.value,
+                maxSpeedKmh = maxSpeedKmh,
+                movingTimeMs = movingTimeMs,
+                movingSpeedTimeWeightedSum = movingSpeedTimeWeightedSum,
+                points = _recordedPoints.value
+            )
+        )
+    }
+
+    override fun onDestroy() {
+        // Android is closing the service mid-trip: keep the latest position for when it resumes.
+        if (_isTracking.value) {
+            saveActiveTrip()
+            fusedLocationClient.removeLocationUpdates(locationCallback)
+            timerJob?.cancel()
+            _isTracking.value = false
+        }
+        super.onDestroy()
+    }
+
+    /**
+     * Android refused the foreground start (e.g. restarting by itself in the background).
+     * Any saved trip stays saved; the notification opens NaviPulse, which carries it on.
+     */
     private fun abandonStart() {
         TripPromptNotifier.show(this)
         stopSelf()
@@ -258,6 +303,7 @@ class TrackingService : Service() {
         val endLocation = recordedPoints.value.lastOrNull() ?: LatLng(0.0, 0.0)
         val startLocation = recordedPoints.value.firstOrNull() ?: LatLng(0.0, 0.0)
         val tripStartTime = startTime
+        val tripEndTime = System.currentTimeMillis()
         val tripDistanceKm = totalDistanceKm.value
         val tripDurationMs = elapsedTimeMs.value
         // Average speed only over time the vessel was actually moving, not the whole trip duration.
@@ -268,6 +314,9 @@ class TrackingService : Service() {
 
         _currentSpeedKmh.value = 0.0
         stopForeground(STOP_FOREGROUND_REMOVE)
+        // Cleared now, not after the few seconds the street-name lookup below takes: pressing
+        // Start (or reopening the app) in those seconds would otherwise pick this trip back up.
+        ActiveTripStore.clear(this)
 
         // Geocoder.getFromLocation blocks on network I/O; run it (and the DB write)
         // off the main thread so stopping a trip can't trigger an ANR.
@@ -277,7 +326,7 @@ class TrackingService : Service() {
 
             val trip = TripLog(
                 startTimestamp = tripStartTime,
-                endTimestamp = System.currentTimeMillis(),
+                endTimestamp = tripEndTime,
                 distanceKm = tripDistanceKm,
                 durationMs = tripDurationMs,
                 avgSpeedKmh = tripAvgSpeedKmh,
@@ -289,15 +338,26 @@ class TrackingService : Service() {
             )
             db.tripDao().insertTrip(trip)
 
-            stopSelf()
+            // A new trip may have started during the few seconds this took (8 Dec 2026 test:
+            // Stop then Start straight away ended the new trip): only close down if not.
+            withContext(Dispatchers.Main) {
+                if (!_isTracking.value) stopSelf()
+            }
         }
     }
 
     private fun createNotification(): Notification {
+        val openApp = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("NaviPulse")
-            .setContentText("Recording trip location in background...")
+            .setContentText("Logging your trip. Tap to open; stop it in the app.")
             .setSmallIcon(android.R.drawable.ic_menu_compass)
+            .setContentIntent(openApp)
             .setOngoing(true)
             .build()
     }

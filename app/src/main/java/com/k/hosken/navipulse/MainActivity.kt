@@ -25,6 +25,7 @@ import com.k.hosken.navipulse.ui.theme.NaviPulseTheme
 import com.k.hosken.navipulse.ui.theme.toColor
 import com.k.hosken.navipulse.ui.theme.toFontFamily
 import com.k.hosken.navipulse.ui.theme.toScale
+import com.k.hosken.navipulse.service.ActiveTripStore
 import com.k.hosken.navipulse.service.TrackingService
 import com.k.hosken.navipulse.util.PermissionUtils
 import com.k.hosken.navipulse.util.TripPromptNotifier
@@ -112,14 +113,31 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        resumeOpenTrip()
+    }
+
+    /**
+     * A trip that was still going when Android closed NaviPulse carries on as soon as the app
+     * is opened again (8 Dec 2026: trips used to end by themselves); only Stop ends it.
+     */
+    private fun resumeOpenTrip() {
+        if (TrackingService.isTracking.value || !ActiveTripStore.hasTrip(this) ||
+            !PermissionUtils.hasLocationPermission(this)
+        ) return
+        TripPromptNotifier.cancel(this)
+        startService(Intent(this, TrackingService::class.java).apply { action = "ACTION_START" })
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         startTripIfAsked(intent)
     }
 
     /**
-     * The "Car connected - tap to start your trip" notification opens the app with this
-     * extra. NaviPulse is on screen now, so Android allows the location service to start.
+     * The "trip paused - tap to keep logging" notification opens the app with this extra.
+     * NaviPulse is on screen now, so Android allows the location service to start.
      */
     private fun startTripIfAsked(intent: Intent?) {
         if (intent?.getBooleanExtra(TripPromptNotifier.EXTRA_START_TRIP, false) != true) return
