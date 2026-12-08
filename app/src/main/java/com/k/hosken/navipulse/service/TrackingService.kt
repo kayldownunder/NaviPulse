@@ -25,6 +25,7 @@ import com.k.hosken.navipulse.MainActivity
 import com.k.hosken.navipulse.data.AppDatabase
 import com.k.hosken.navipulse.data.TripLog
 import com.k.hosken.navipulse.data.encodeRoute
+import com.k.hosken.navipulse.util.EventLog
 import com.k.hosken.navipulse.util.GeocoderUtils
 import com.k.hosken.navipulse.util.PermissionUtils
 import com.k.hosken.navipulse.util.TripPromptNotifier
@@ -63,6 +64,9 @@ class TrackingService : Service() {
         // rather than real travel — and excluded from the moving-average speed calculation.
         private const val MIN_MOVING_SPEED_KMH = 2.778
 
+        // No GPS position for this long gets a line in the trip log.
+        private const val GPS_GAP_MS = 60_000L
+
         private val _isTracking = MutableStateFlow(false)
         val isTracking: StateFlow<Boolean> = _isTracking.asStateFlow()
 
@@ -92,6 +96,9 @@ class TrackingService : Service() {
         val recordedPoints: StateFlow<List<LatLng>> = _recordedPoints.asStateFlow()
     }
 
+    // When the last GPS position arrived, to write long gaps into the trip log.
+    private var lastFixAtMs = 0L
+
     // Time-weighted accumulators for the moving-average speed of the current trip.
     private var maxSpeedKmh = 0.0
     private var movingTimeMs = 0L
@@ -107,6 +114,11 @@ class TrackingService : Service() {
         locationCallback = object : LocationCallback() {
             override fun onLocationResult(result: LocationResult) {
                 result.lastLocation?.let { location ->
+                    val now = System.currentTimeMillis()
+                    if (lastFixAtMs != 0L && now - lastFixAtMs > GPS_GAP_MS) {
+                        EventLog.add(this@TrackingService, "GPS gap: no position for ${(now - lastFixAtMs) / 1000} s")
+                    }
+                    lastFixAtMs = now
                     if (location.hasAccuracy() && location.accuracy > MIN_ACCURACY_METERS) {
                         return@let
                     }
@@ -150,9 +162,15 @@ class TrackingService : Service() {
                 startTracking()
             }
             "ACTION_STOP" -> {
+                EventLog.add(this, "Stop received")
                 stopTrackingAndSave()
             }
             else -> {
+                EventLog.recordAppExits(this)
+                EventLog.add(
+                    this,
+                    "Android restarted the trip service by itself (saved trip: ${ActiveTripStore.hasTrip(this)})"
+                )
                 // No action: Android restarting the service after it closed NaviPulse
                 // mid-trip (START_STICKY). Carry on with the saved trip, if there is one.
                 if (ActiveTripStore.hasTrip(this)) startTracking() else if (!_isTracking.value) stopSelf()
@@ -190,6 +208,7 @@ class TrackingService : Service() {
         if (_isTracking.value) return
 
         if (!PermissionUtils.hasLocationPermission(this)) {
+            EventLog.add(this, "Can't start: location permission is off")
             stopSelf()
             return
         }
@@ -210,15 +229,22 @@ class TrackingService : Service() {
                 }
             )
         } catch (e: SecurityException) {
-            abandonStart()
+            abandonStart(e)
             return
         } catch (e: IllegalStateException) {
-            abandonStart()
+            abandonStart(e)
             return
         }
         TripPromptNotifier.cancel(this)
 
         val saved = ActiveTripStore.load(this)
+        EventLog.add(
+            this,
+            if (saved == null) "Trip started (${EventLog.batteryState(this)})"
+            else "Trip carried on after a gap: started ${(System.currentTimeMillis() - saved.startTime) / 60000} min ago, " +
+                String.format(java.util.Locale.US, "%.2f km so far", saved.distanceKm)
+        )
+        lastFixAtMs = 0L
         _isTracking.value = true
         _totalDistanceKm.value = saved?.distanceKm ?: 0.0
         _currentSpeedKmh.value = 0.0
@@ -246,7 +272,7 @@ class TrackingService : Service() {
                 Looper.getMainLooper()
             )
         } catch (e: SecurityException) {
-            e.printStackTrace()
+            EventLog.add(this, "GPS refused: ${e.message}")
         }
 
         timerJob = CoroutineScope(Dispatchers.Main).launch {
@@ -273,9 +299,15 @@ class TrackingService : Service() {
         )
     }
 
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        EventLog.add(this, "App swiped away from recent apps (trip logging: ${_isTracking.value})")
+        super.onTaskRemoved(rootIntent)
+    }
+
     override fun onDestroy() {
         // Android is closing the service mid-trip: keep the latest position for when it resumes.
         if (_isTracking.value) {
+            EventLog.add(this, "Trip service closed by Android mid-trip; trip saved to carry on")
             saveActiveTrip()
             fusedLocationClient.removeLocationUpdates(locationCallback)
             timerJob?.cancel()
@@ -288,7 +320,8 @@ class TrackingService : Service() {
      * Android refused the foreground start (e.g. restarting by itself in the background).
      * Any saved trip stays saved; the notification opens NaviPulse, which carries it on.
      */
-    private fun abandonStart() {
+    private fun abandonStart(e: Exception) {
+        EventLog.add(this, "Android refused to start logging: ${e.javaClass.simpleName} ${e.message.orEmpty()}")
         TripPromptNotifier.show(this)
         stopSelf()
     }
@@ -337,6 +370,10 @@ class TrackingService : Service() {
                 routePointsCsv = tripRoutePointsCsv
             )
             db.tripDao().insertTrip(trip)
+            EventLog.add(
+                this@TrackingService,
+                String.format(java.util.Locale.US, "Trip saved: %.2f km, %d min", tripDistanceKm, tripDurationMs / 60000)
+            )
 
             // A new trip may have started during the few seconds this took (8 Dec 2026 test:
             // Stop then Start straight away ended the new trip): only close down if not.

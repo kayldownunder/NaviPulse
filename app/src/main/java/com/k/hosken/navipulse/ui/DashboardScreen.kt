@@ -100,6 +100,7 @@ import com.k.hosken.navipulse.data.fromKm
 import com.k.hosken.navipulse.data.litresPerNauticalMile
 import com.k.hosken.navipulse.data.movingTimeMsSinceLastFuelUp
 import com.k.hosken.navipulse.ui.theme.toFontFamily
+import com.k.hosken.navipulse.util.EventLog
 import com.k.hosken.navipulse.util.PermissionUtils
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -165,17 +166,24 @@ fun DashboardScreen(
     var showStopConfirm by rememberSaveable { mutableStateOf(false) }
     if (showStopConfirm && isTracking) {
         AlertDialog(
-            onDismissRequest = { showStopConfirm = false },
+            onDismissRequest = {
+                EventLog.add(context, "Stop question closed without stopping")
+                showStopConfirm = false
+            },
             title = { Text("Stop this trip?") },
             text = { Text("The trip will end and be saved to your log.") },
             confirmButton = {
                 TextButton(onClick = {
+                    EventLog.add(context, "Stop confirmed (Stop and save)")
                     showStopConfirm = false
                     viewModel.stopTracking()
                 }) { Text("Stop and save", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold) }
             },
             dismissButton = {
-                TextButton(onClick = { showStopConfirm = false }) { Text("Keep logging") }
+                TextButton(onClick = {
+                    EventLog.add(context, "Stop pressed, then Keep logging")
+                    showStopConfirm = false
+                }) { Text("Keep logging") }
             }
         )
     }
@@ -229,6 +237,7 @@ fun DashboardScreen(
                 Button(
                     onClick = {
                         if (isTracking) {
+                            EventLog.add(context, "Stop pressed")
                             showStopConfirm = true
                         } else if (PermissionUtils.hasAllTrackingPermissions(context)) {
                             viewModel.startTracking()

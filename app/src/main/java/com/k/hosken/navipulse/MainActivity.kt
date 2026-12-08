@@ -27,6 +27,7 @@ import com.k.hosken.navipulse.ui.theme.toFontFamily
 import com.k.hosken.navipulse.ui.theme.toScale
 import com.k.hosken.navipulse.service.ActiveTripStore
 import com.k.hosken.navipulse.service.TrackingService
+import com.k.hosken.navipulse.util.EventLog
 import com.k.hosken.navipulse.util.PermissionUtils
 import com.k.hosken.navipulse.util.TripPromptNotifier
 
@@ -43,6 +44,10 @@ private sealed class Screen {
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) {
+            EventLog.recordAppExits(this)
+            EventLog.add(this, "App opened")
+        }
         if (savedInstanceState == null) startTripIfAsked(intent)
         setContent {
             val settingsViewModel: SettingsViewModel = viewModel()
@@ -127,6 +132,7 @@ class MainActivity : ComponentActivity() {
             !PermissionUtils.hasLocationPermission(this)
         ) return
         TripPromptNotifier.cancel(this)
+        EventLog.add(this, "App opened with a trip still open: carrying it on")
         startService(Intent(this, TrackingService::class.java).apply { action = "ACTION_START" })
     }
 

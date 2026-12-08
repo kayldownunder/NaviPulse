@@ -31,6 +31,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Brightness7
+import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Info
@@ -64,6 +65,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.k.hosken.navipulse.R
+import com.k.hosken.navipulse.util.EventLog
 import com.k.hosken.navipulse.util.timeZoneOptions
 
 /** Served by GitHub Pages from index.html in the (public) NaviPulse repo. */
@@ -269,6 +271,18 @@ fun SettingsScreen(
                     icon = Icons.Default.CloudSync,
                     label = "Backup",
                     onClick = onBackupClicked
+                )
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            SettingsSectionContainer {
+                // What NaviPulse did during trips (start, stop, Android closing it), to send
+                // when a trip goes wrong (8 Dec 2026).
+                SettingsRow(
+                    icon = Icons.Default.BugReport,
+                    label = "Share trip log",
+                    onClick = { EventLog.share(context) }
                 )
             }
 
