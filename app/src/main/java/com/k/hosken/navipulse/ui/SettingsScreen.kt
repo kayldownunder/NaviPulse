@@ -1,12 +1,8 @@
 package com.k.hosken.navipulse.ui
 
-import android.Manifest
-import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
-import android.os.Build
-import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -34,7 +30,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.Brightness7
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.CloudSync
@@ -68,9 +63,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.k.hosken.navipulse.R
-import com.k.hosken.navipulse.util.PermissionUtils
 import com.k.hosken.navipulse.util.timeZoneOptions
 
 /** Served by GitHub Pages from index.html in the (public) NaviPulse repo. */
@@ -88,29 +81,6 @@ fun SettingsScreen(
     val screenOnEnabled by viewModel.screenOnEnabled.collectAsState()
     val backgroundImagePath by viewModel.backgroundImagePath.collectAsState()
     val timeZoneId by viewModel.timeZoneId.collectAsState()
-
-    var autoStartAllowed by remember {
-        mutableStateOf(PermissionUtils.hasBackgroundLocationPermission(context))
-    }
-    // Re-check when coming back from Android's settings page.
-    LifecycleResumeEffect(Unit) {
-        autoStartAllowed = PermissionUtils.hasBackgroundLocationPermission(context)
-        onPauseOrDispose {}
-    }
-    val backgroundLocationLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        autoStartAllowed = granted
-        if (!granted) {
-            // Android 11+ often won't show the question again: send them to the page instead.
-            Toast.makeText(
-                context,
-                "Set Location to \"Allow all the time\" to start trips by themselves",
-                Toast.LENGTH_LONG
-            ).show()
-            openAppSettings(context)
-        }
-    }
 
     val backgroundPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -295,33 +265,6 @@ fun SettingsScreen(
             Spacer(modifier = Modifier.height(12.dp))
 
             SettingsSectionContainer {
-                // Starting a trip by itself when the car's Bluetooth connects needs location
-                // "Allow all the time"; without it Android refuses (it used to crash the app).
-                SettingsRow(
-                    icon = Icons.Default.Bluetooth,
-                    label = "Auto-start trips (Bluetooth)",
-                    onClick = {
-                        if (!autoStartAllowed && PermissionUtils.hasLocationPermission(context) &&
-                            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
-                        ) {
-                            backgroundLocationLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
-                        } else {
-                            openAppSettings(context)
-                        }
-                    },
-                    trailing = {
-                        Text(
-                            text = if (autoStartAllowed) "On" else "Off",
-                            color = Color.White.copy(alpha = 0.8f),
-                            fontSize = 14.sp
-                        )
-                    }
-                )
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            SettingsSectionContainer {
                 SettingsRow(
                     icon = Icons.Default.CloudSync,
                     label = "Backup",
@@ -345,15 +288,6 @@ fun SettingsScreen(
             Spacer(modifier = Modifier.height(20.dp))
         }
     }
-}
-
-/** NaviPulse's page in Android settings (Permissions > Location lives there). */
-private fun openAppSettings(context: Context) {
-    val intent = Intent(
-        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-        Uri.fromParts("package", context.packageName, null)
-    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    context.startActivity(intent)
 }
 
 @Composable

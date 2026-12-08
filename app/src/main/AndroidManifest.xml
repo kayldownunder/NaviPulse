@@ -5,14 +5,11 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
-    <!-- Only for starting trips by themselves when the car's Bluetooth connects (Settings > Auto-start in car) -->
-    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
-    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
-    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <!-- No Bluetooth or "Allow all the time" location (8 Dec 2026): NaviPulse is for the boat, and
+         starting by itself when a car's Bluetooth connected kept prompting Kayl in his car. -->
 
     <application
         android:allowBackup="true"
@@ -59,17 +56,6 @@
             android:name=".service.TrackingService"
             android:foregroundServiceType="location"
             android:exported="false" />
-
-        <!-- Bluetooth Receiver -->
-        <receiver
-            android:name=".receiver.BluetoothReceiver"
-            android:enabled="true"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.bluetooth.device.action.ACL_CONNECTED" />
-                <action android:name="android.bluetooth.device.action.ACL_DISCONNECTED" />
-            </intent-filter>
-        </receiver>
 
         <!-- FileProvider for CSV/PDF export sharing -->
         <provider
